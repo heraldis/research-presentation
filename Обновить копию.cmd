@@ -7,5 +7,5 @@ if errorlevel 1 (
 ) else (
   py -3 show\refresh.py
 )
-if errorlevel 1 echo Build failed. See the message above. Python 3.9+ is required.
+if errorlevel 1 echo Build failed. See the error above.
 pause

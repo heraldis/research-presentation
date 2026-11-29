@@ -10,6 +10,8 @@ import re
 import sys
 import tempfile
 import urllib.request
+import urllib.error
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime, timezone
@@ -24,9 +26,19 @@ NS = {"p":"http://schemas.openxmlformats.org/presentationml/2006/main",
 R = "{" + NS["r"] + "}"
 
 
-def fetch(url):
-    with urllib.request.urlopen(url, timeout=60) as response:
-        return response.read()
+def fetch(url, label):
+    for attempt in range(1, 4):
+        print(f"Загрузка: {label} (попытка {attempt}/3)…", flush=True)
+        try:
+            with urllib.request.urlopen(url, timeout=90) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 3:
+                raise ValueError(f"{label}: Google вернул HTTP {error.code}.") from error
+        except (TimeoutError, urllib.error.URLError) as error:
+            if attempt == 3:
+                raise ValueError(f"{label}: после трёх попыток загрузка не завершилась ({error}).") from error
+        time.sleep(2 * attempt)
 
 
 def rels(z, part):
@@ -77,7 +89,8 @@ def media_for(z):
                 if not local.is_file() and title and Path(title).name == title:
                     local = ROOT/"media"/title
                 data = local.read_bytes() if local.is_file() else fetch(
-                    f"https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t")
+                    f"https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t",
+                    f"MP4 со слайда {len(pages)}")
                 if not is_mp4(data):
                     raise ValueError(f"Слайд {len(pages)}: скачайте MP4 в media/{fid}.mp4 и повторите сборку.")
                 mime = "video/mp4"
@@ -108,8 +121,8 @@ def main():
     parser.add_argument("--pdf", type=Path)
     parser.add_argument("--pptx", type=Path)
     args = parser.parse_args()
-    pdf = args.pdf.read_bytes() if args.pdf else fetch(BASE+"pdf")
-    pptx = args.pptx.read_bytes() if args.pptx else fetch(BASE+"pptx")
+    pdf = args.pdf.read_bytes() if args.pdf else fetch(BASE+"pdf", "PDF из Google Slides")
+    pptx = args.pptx.read_bytes() if args.pptx else fetch(BASE+"pptx", "PPTX из Google Slides")
     if not pdf.startswith(b"%PDF-") or b"%%EOF" not in pdf[-1024:]:
         raise ValueError("Не удалось получить полный PDF.")
     with zipfile.ZipFile(io.BytesIO(pptx)) as z:
